@@ -8,6 +8,14 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    // زائر النسخة التجريبية (دخول مجهول)
+    function isAnon() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function isDemoCenter(c) {
+      return get(/databases/$(database)/documents/licenses/$(c)).data.get('demo', false) == true;
+    }
+
     // الترخيص فعّال + غير منتهي (expiresAt اختياري)
     function licensed(uid) {
       let lic = get(/databases/$(database)/documents/licenses/$(uid)).data;
@@ -23,7 +31,8 @@ service cloud.firestore {
 
     // التراخيص: المركز يقرأ ترخيصه فقط — المشرف يقرأ ويعدّل الجميع من لوحة الإدارة
     match /licenses/{uid} {
-      allow read:  if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow read:  if (request.auth != null && request.auth.uid == uid) || isAdmin()
+        || (isAnon() && resource.data.demo == true);
       allow create, update: if isAdmin();
       allow delete: if false;
     }
@@ -31,9 +40,10 @@ service cloud.firestore {
     // بيانات المركز وكل الجداول الفرعية
     // الحساب التجريبي (demo == true): قراءة فقط — بياناته لا تتغير مهما عدّل الزوار
     match /centers/{centerId}/{document=**} {
-      allow read: if request.auth != null
+      allow read: if (request.auth != null
         && request.auth.uid == centerId
-        && licensed(centerId);
+        && licensed(centerId))
+        || (isAnon() && isDemoCenter(centerId) && licensed(centerId));
       allow write: if request.auth != null
         && request.auth.uid == centerId
         && licensed(centerId)
