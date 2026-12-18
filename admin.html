@@ -102,8 +102,7 @@
     <select id="a-country"><option value="BH">البحرين</option><option value="SA">السعودية</option><option value="KW">الكويت</option><option value="AE">الإمارات</option><option value="QA">قطر</option><option value="OM">عُمان</option></select>
     <label>مدة التفعيل</label>
     <select id="a-plan"><option value="trial">تجربة مجانية — 14 يوماً</option><option value="year">اشتراك سنة</option><option value="half">اشتراك 6 أشهر</option><option value="month">اشتراك شهر</option></select>
-    <label>كلمة المرور المؤقتة</label><input id="a-pass" dir="ltr" required minlength="6">
-    <div class="hint">أُنشئت تلقائياً، ويمكن للمركز تغييرها من «إعدادات المركز».</div>
+    <div class="hint">يصل للمركز على بريده رابط لتعيين كلمة المرور بنفسه — لا تُرسل كلمات مرور عبر واتساب.</div>
     <div class="err" id="addErr"></div>
     <div class="row2"><button type="submit" class="go" style="flex:1" id="addGo">إنشاء الحساب وتفعيله</button><button type="button" class="cancel" data-close="addOv">إلغاء</button></div>
   </form>
@@ -158,7 +157,8 @@ function waNum(phone, country) {
   const c = COUNTRY[country] || COUNTRY.BH;
   return d && d.length === c.len ? c.dial + d : d;
 }
-function genPass() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; const r = crypto.getRandomValues(new Uint32Array(8)); r.forEach(x => s += a[x % a.length]); return s; }
+// كلمة مرور عشوائية طويلة لا تُعرض لأحد — المركز يعيّن كلمته عبر رابط البريد
+function genPass() { const r = crypto.getRandomValues(new Uint8Array(24)); return btoa(String.fromCharCode(...r)); }
 
 let LIC = [], filter = 'all';
 function endOf(l) { return l.expiresAt?.toDate?.() || null; }
@@ -256,10 +256,10 @@ async function act(a, id) {
 }
 
 // إنشاء مركز جديد
-$('addBtn').onclick = () => { $('addForm').reset(); $('a-pass').value = genPass(); $('addErr').textContent = ''; open('addOv'); };
+$('addBtn').onclick = () => { $('addForm').reset(); $('addErr').textContent = ''; open('addOv'); };
 $('addForm').addEventListener('submit', async (e) => {
   e.preventDefault(); $('addErr').textContent = '';
-  const name = $('a-name').value.trim(), email = $('a-email').value.trim().toLowerCase(), pass = $('a-pass').value;
+  const name = $('a-name').value.trim(), email = $('a-email').value.trim().toLowerCase(), pass = genPass();
   const phone = $('a-phone').value.trim(), country = $('a-country').value, planSel = $('a-plan').value;
   const now = new Date(); let end = new Date(now);
   if (planSel === 'trial') end = new Date(now.getTime() + 14 * DAY);
@@ -274,9 +274,12 @@ $('addForm').addEventListener('submit', async (e) => {
       active: true, plan: planSel === 'trial' ? 'trial' : 'paid', expiresAt: FS.Timestamp.fromDate(end),
       centerName: name, email, phone, country, createdAt: FS.serverTimestamp()
     });
+    let mailed = true;
+    try { await AU.sendPasswordResetEmail(auth, email); } catch (e2) { console.error(e2); mailed = false; }
     close('addOv');
-    const msg = `السلام عليكم ورحمة الله وبركاته،\nتم تفعيل حساب «${name}» في تطبيق تحصيل ${planSel === 'trial' ? 'للتجربة المجانية لمدة 14 يوماً' : 'حتى ' + fmt(end)} ✅\n\nرابط الدخول:\n${APP_URL}\n\nالبريد الإلكتروني: ${email}\nكلمة المرور المؤقتة: ${pass}\n\nيُرجى تغيير كلمة المرور بعد الدخول من «إعدادات المركز».\nيسعدنا تواصلكم لأي استفسار.\nسُحُب 🌧 تمطر حلولًا`;
+    const msg = `السلام عليكم ورحمة الله وبركاته،\nتم تفعيل حساب «${name}» في تطبيق تحصيل ${planSel === 'trial' ? 'للتجربة المجانية لمدة 14 يوماً' : 'حتى ' + fmt(end)} ✅\n\nرابط الدخول:\n${APP_URL}\n\nالبريد الإلكتروني: ${email}\n\nأرسلنا إلى بريدكم رابطاً لتعيين كلمة المرور (تحققوا من الرسائل غير المرغوبة). الرابط صالح لمدة ساعة، وإذا انتهى اضغطوا «نسيت كلمة المرور؟» في صفحة الدخول.\nيسعدنا تواصلكم لأي استفسار.\nسُحُب 🌧 تمطر حلولًا`;
     $('credText').textContent = msg;
+    if (!mailed) toast('أُنشئ الحساب لكن تعذّر إرسال رابط كلمة المرور — استخدمي زر «رابط كلمة مرور جديدة»');
     const wa = waNum(phone, country);
     $('credWa').href = `https://wa.me/${wa}?text=${encodeURIComponent(msg)}`;
     $('credWa').style.display = wa ? 'block' : 'none';
